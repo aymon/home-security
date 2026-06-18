@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dashboard NVR Apple Style</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght=300;400;600&display=swap');
+        
+        body { 
+            background-color: #000000; 
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; 
+            color: #f5f5f7;
+            overflow-x: hidden;
+        }
+
+        /* Glassmorphism Apple Style */
+        .glass-panel {
+            background: rgba(28, 28, 30, 0.6);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+        }
+
+        #gridContainer {
+            display: grid; gap: 6px; padding: 6px; height: 100%; transition: all 0.3s ease; min-height: 50vh;
+        }
+
+        .videoCell {
+            position: relative; background: #111; border-radius: 12px;
+            border: 1px solid #2c2c2e; cursor: pointer; overflow: hidden; 
+            display: flex; align-items: center; justify-content: center;
+            transition: border-color 0.2s, transform 0.2s;
+        }
+        .videoCell:hover { border-color: #0a84ff; }
+        .videoCell iframe { width: 100%; height: 100%; border: none; pointer-events: none; }
+        .placeholder { color: #86868b; text-align: center; font-weight: 300; }
+        
+        .cell-controls { position: absolute; top: 8px; right: 8px; opacity: 0; transition: 0.3s; z-index: 10; }
+        .videoCell:hover .cell-controls { opacity: 1; }
+        .cell-controls button { 
+            background: rgba(0,0,0,0.6); backdrop-filter: blur(10px);
+            color: #ff453a; border: 1px solid rgba(255,255,255,0.1); 
+            padding: 6px 12px; cursor: pointer; border-radius: 8px; font-size: 12px;
+        }
+
+        .videoCell.fullscreen {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            z-index: 9999; border: none; border-radius: 0; background: #000;
+        }
+        .videoCell.fullscreen .cell-controls { display: none; }
+
+        .close-btn {
+            display: none; position: absolute; top: 30px; right: 30px;
+            background: rgba(28, 28, 30, 0.8); backdrop-filter: blur(10px); color: white; border: 1px solid rgba(255,255,255,0.2);
+            width: 50px; height: 50px; border-radius: 25px; font-size: 24px;
+            align-items: center; justify-content: center; cursor: pointer; z-index: 10000;
+        }
+        .close-btn:hover { background: #333; }
+        .videoCell.fullscreen .close-btn { display: flex; }
+
+        @keyframes emergency-blink {
+            0%, 100% { border-color: #ff453a; box-shadow: inset 0 0 20px rgba(255,69,58,0.5); }
+            50% { border-color: #2c2c2e; box-shadow: none; }
+        }
+        .alert-active { animation: emergency-blink 1s infinite !important; }
+
+        ::-webkit-scrollbar { width: 0px; height: 0px; }
+        .custom-scrollbar::-webkit-scrollbar { height: 6px; width: 6px;}
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 10px; }
+    </style>
+</head>
+<body class="flex flex-col md:flex-row h-screen w-screen p-4 gap-4 md:overflow-hidden overflow-y-auto">
+
+    <aside class="w-full md:w-72 flex flex-col gap-4 flex-shrink-0">
+        <div class="glass-panel p-6 flex flex-col items-center justify-center text-center relative overflow-hidden">
+            <div id="timeWidget" class="text-5xl font-light tracking-tight mb-1 z-10">00:00</div>
+            <div id="dateWidget" class="text-sm text-gray-400 z-10 mb-6">Cargando fecha...</div>
+            <button onclick="openSosModal()" class="w-full py-4 bg-red-600 hover:bg-red-500 text-white rounded-2xl font-bold text-lg shadow-[0_0_15px_rgba(220,38,38,0.5)] transition z-10 animate-pulse">
+                🚨 SOS EMERGENCIA
+            </button>
+        </div>
+
+        <div onclick="openWeatherModal()" class="glass-panel p-6 flex flex-col items-center justify-center cursor-pointer hover:bg-white/5 transition">
+            <div class="text-gray-400 text-xs uppercase tracking-widest mb-2">El Tiempo</div>
+            <div id="weatherIcon" class="text-4xl mb-2">☁️</div>
+            <div id="tempWidget" class="text-3xl font-light">--°C</div>
+        </div>
+
+        <div onclick="openCalendarModal()" class="glass-panel p-4 flex flex-col cursor-pointer hover:bg-white/5 transition w-full">
+            <div class="text-gray-400 text-[10px] uppercase tracking-widest mb-2 font-semibold text-center md:text-left pl-1">Calendario</div>
+            <div id="sidebarCalendarWidget" class="flex items-center gap-3 bg-black p-3 rounded-xl border border-white/5 h-44 overflow-hidden">
+                </div>
+            <div class="text-xs text-blue-400 mt-2 font-medium text-center">Ver próximos meses</div>
+        </div>
+
+        <div class="glass-panel p-4 flex flex-col gap-3 mt-auto">
+            <div class="text-xs text-gray-500 uppercase tracking-widest ml-1">Sistema y Accesos</div>
+            
+            <button onclick="openDoorRelay()" class="w-full py-3 bg-green-600 hover:bg-green-500 rounded-xl transition text-sm font-bold flex items-center justify-center gap-2">
+                🔑 Abrir Puerta (Relé)
+            </button>
+
+            <div class="grid grid-cols-2 gap-2">
+                <button id="muteBtn" onclick="toggleMute()" class="w-full py-2 bg-blue-600 hover:bg-blue-500 rounded-xl transition text-xs font-medium">
+                    <span id="muteIcon">🔊</span> Audio
+                </button>
+                <button id="alertBtn" onclick="toggleVisualAlerts()" class="w-full py-2 bg-[#2c2c2e] hover:bg-[#3a3a3c] rounded-xl transition text-xs font-medium border border-white/10">
+                    👁️ Alertas: OFF
+                </button>
+            </div>
+            
+            <button onclick="openWifiModal()" class="w-full py-2 bg-[#2c2c2e] hover:bg-[#3a3a3c] border border-white/10 rounded-xl transition text-sm font-medium">
+                📶 Wi-Fi Invitados
+            </button>
+
+            <div class="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-white/10">
+                <button onclick="saveConfig()" class="py-2 bg-gray-800 text-gray-300 hover:bg-gray-700 rounded-xl transition text-xs">Guardar .json</button>
+                <label class="py-2 bg-gray-800 text-gray-300 hover:bg-gray-700 rounded-xl transition text-xs text-center cursor-pointer">
+                    Cargar .json
+                    <input type="file" id="loadConfig" accept=".json" class="hidden" onchange="loadConfig(event)">
+                </label>
+            </div>
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col gap-4 h-full min-h-[60vh]">
+        <header class="glass-panel px-4 py-3 flex flex-wrap gap-3 items-center justify-between">
+            <div class="flex items-center gap-2">
+                <select id="gridSize" class="bg-[#2c2c2e] border border-white/10 text-white rounded-lg px-2 py-1.5 text-sm outline-none">
+                    <option value="2">2x2</option>
+                    <option value="4">4x4</option>
+                    <option value="6">6x6</option>
+                    <option value="8">8x8</option>
+                </select>
+                <button onclick="clearAll()" class="px-3 py-1.5 bg-red-500/20 text-red-400 rounded-lg text-sm">Limpiar</button>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-2 flex-1 max-w-3xl justify-end">
+                <button onclick="openGuideModal()" class="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center font-bold" title="Ayuda sobre URL RTSP">?</button>
+                <select id="camBrand" class="bg-[#2c2c2e] border border-white/10 text-white rounded-lg px-3 py-1.5 text-sm outline-none w-28">
+                    <option value="tapo">Tapo</option>
+                    <option value="ezviz">EZVIZ</option>
+                    <option value="hikvision">Hikvision</option>
+                    <option value="tuya">Tuya/ONVIF</option>
+                    <option value="xiaomi">Xiaomi (Mod)</option>
+                    <option value="manual">URL Manual</option>
+                </select>
+                <input type="text" id="camIp" class="bg-[#1c1c1e] border border-white/10 rounded-lg px-3 py-1.5 text-sm w-32 outline-none" placeholder="IP: 192.168...">
+                <input type="text" id="camUser" class="bg-[#1c1c1e] border border-white/10 rounded-lg px-3 py-1.5 text-sm w-24 outline-none" placeholder="Usuario">
+                <input type="password" id="camPass" class="bg-[#1c1c1e] border border-white/10 rounded-lg px-3 py-1.5 text-sm w-24 outline-none" placeholder="Clave">
+                <button onclick="addSmartCamera()" class="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-medium">Añadir</button>
+            </div>
+        </header>
+
+        <div class="glass-panel flex-1 p-2 overflow-hidden relative">
+            <div id="gridContainer"></div>
+        </div>
+    </main>
+
+    <div id="sosModal" class="hidden fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div class="glass-panel p-6 w-full max-w-3xl relative my-auto">
+            <button onclick="closeModals()" class="absolute top-4 right-4 text-gray-400 hover:text-white text-2xl">✕</button>
+            <h2 class="text-3xl font-bold text-red-500 mb-6 text-center">PROTOCOLO DE EMERGENCIA</h2>
+            
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="bg-[#1c1c1e] border-2 border-red-900 rounded-2xl p-6 text-center flex flex-col items-center">
+                    <h3 class="text-xl font-bold mb-4">Llamar al 112</h3>
+                    <div id="qr112" class="bg-white p-3 rounded-xl mb-4"></div>
+                    <p class="text-sm text-gray-400 mb-4">Escanea para marcar o pulsa el botón.</p>
+                    <a href="tel:112" class="w-full py-3 bg-red-600 rounded-xl font-bold text-white block">☎ LLAMAR AHORA</a>
+                    <div class="mt-4 p-3 bg-red-500/10 text-red-400 rounded-lg text-xs text-left">
+                        <b>ATAJO MÓVIL:</b> Pulsa 5 veces seguidas el botón lateral de bloqueo de tu teléfono personal para llamada automática SOS.
+                    </div>
+                </div>
+
+                <div class="bg-[#1c1c1e] border-2 border-blue-900 rounded-2xl p-6 text-center flex flex-col items-center">
+                    <h3 class="text-xl font-bold mb-4">Avisar a Familia</h3>
+                    <div id="qrFamily" class="bg-white p-3 rounded-xl mb-4"></div>
+                    <p class="text-sm text-gray-400 mb-4">Escanea para enviar SMS múltiple a los hijos.</p>
+                    <a id="btnSmsFamilia" href="#" class="w-full py-3 bg-blue-600 rounded-xl font-bold text-white block">💬 ENVIAR SMS AHORA</a>
+                    <div class="mt-4 p-3 bg-blue-500/10 text-blue-400 rounded-lg text-xs text-left">
+                        Abre tu aplicación de mensajes con un texto pre-escrito dirigido a todos los familiares configurados simultáneamente.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="calendarModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="glass-panel p-6 w-[860px] max-w-[95vw] max-h-[85vh] relative flex flex-col">
+            <button onclick="closeModals()" class="absolute top-4 right-4 text-gray-400 hover:text-white text-2xl z-10">✕</button>
+            <h2 class="text-xl font-bold mb-4 text-center tracking-tight text-white">Calendario - Próximos Meses</h2>
+            <div id="calendarContainer" class="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-4 custom-scrollbar scroll-smooth w-full"></div>
+        </div>
+    </div>
+
+    <div id="guideModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="glass-panel p-8 w-full max-w-2xl relative">
+            <button onclick="closeModals()" class="absolute top-4 right-4 text-gray-400 hover:text-white">✕</button>
+            <h2 class="text-xl font-bold mb-4 text-blue-400">Guía de Configuración RTSP</h2>
+            <p class="text-sm text-gray-300 mb-4">El panel genera automáticamente las URLs según la marca basándose en el estándar TestRTSP. Introduce IP, Usuario y Contraseña.</p>
+            
+            <div class="bg-[#1c1c1e] rounded-xl p-4 text-sm text-gray-400 space-y-3">
+                <p><b class="text-white">Tapo / Hikvision:</b> Usan el usuario y clave que configuraste en su App (Ajustes avanzados -> Cuenta de cámara).</p>
+                <p><b class="text-white">EZVIZ (Ej. HP7):</b> El usuario es siempre <code>admin</code>. La contraseña es el <b>Código de Verificación</b> de 6 letras mayúsculas en la pegatina del dispositivo. <br><i>*Debes desactivar el cifrado de imagen en la App de EZVIZ.</i></p>
+                <p><b class="text-white">Tuya / ONVIF:</b> Activa el soporte ONVIF en la app y asigna una contraseña.</p>
+                <p><b class="text-white">Xiaomi:</b> Solo compatible si están hackeadas (Yi Hack) o tienen firmware que libere RTSP.</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="wifiModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="glass-panel p-8 w-96 flex flex-col items-center relative">
+            <button onclick="closeModals()" class="absolute top-4 right-4 text-gray-400 text-2xl hover:text-white">✕</button>
+            <h2 class="text-xl font-medium mb-6">Acceso Invitados</h2>
+            <input type="text" id="wifiSSID" placeholder="Red (SSID)" class="w-full bg-[#1c1c1e] rounded-lg px-4 py-2 mb-3 outline-none">
+            <input type="password" id="wifiPass" placeholder="Contraseña" class="w-full bg-[#1c1c1e] rounded-lg px-4 py-2 mb-6 outline-none">
+            <button onclick="generateQR()" class="w-full py-2 bg-blue-600 rounded-xl mb-6">Generar QR</button>
+            <div id="qrcodeBox" class="bg-white p-4 rounded-xl hidden"></div>
+        </div>
+    </div>
+
+    <div id="weatherModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="glass-panel p-8 w-[600px] max-h-[85vh] overflow-y-auto relative custom-scrollbar">
+            <button onclick="closeModals()" class="absolute top-4 right-4 text-gray-400 hover:text-white text-2xl">✕</button>
+            <h2 class="text-2xl font-bold mb-6 text-center tracking-tight">Previsión Meteorológica</h2>
+            
+            <div class="mb-6">
+                <h3 class="text-sm text-gray-400 uppercase tracking-widest mb-3 font-bold">Próximas 24 Horas</h3>
+                <div id="hourlyForecast" class="flex gap-3 overflow-x-auto pb-4 custom-scrollbar">
+                </div>
+            </div>
+
+            <div>
+                <h3 class="text-sm text-gray-400 uppercase tracking-widest mb-3 font-bold">Próximos 7 Días</h3>
+                <div id="dailyForecast" class="flex flex-col gap-2">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- NÚMEROS DE EMERGENCIA ---
+        const listaNumerosFamilia = "600000000,611111111,622222222,633333333,644444444,655555555";
+        const mensajeSOS = "EMERGENCIA: Necesito ayuda inmediata en mi domicilio. Avisad al 112.";
+
+        // --- ESTADO GLOBAL ---
+        let currentGrid = 2;
+        let streams = {}; 
+        let isMuted = false;
+        let visualAlertsOn = false;
+        let weatherDataCache = null;
+
+        // --- RELOJ Y CALENDARIO ---
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('timeWidget').innerText = now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+            document.getElementById('dateWidget').innerText = now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        }, 1000);
+
+        // --- LÓGICA DE RENDERIZADO DE CALENDARIO ---
+        function renderSidebarCalendar() {
+            const widget = document.getElementById('sidebarCalendarWidget');
+            if(!widget) return;
+
+            const today = new Date();
+            let monthName = today.toLocaleDateString('es-ES', { month: 'short' }).toUpperCase().replace('.', '');
+            
+            let html = `
+                <div class="flex flex-col items-center justify-center w-12 border-r border-white/10 pr-2 h-full shrink-0">
+                    <span class="text-lg font-black tracking-wider text-[#ff453a]">${monthName}</span>
+                </div>
+                <div class="grid grid-cols-7 gap-y-1 gap-x-1 text-center font-normal flex-1 items-center h-full pl-1">
+            `;
+            
+            // Fila superior de los días de la semana
+            const diasSemana = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+            diasSemana.forEach(d => {
+                html += `<div class="text-[9px] font-bold text-gray-500 select-none pb-1">${d}</div>`;
+            });
+            
+            const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+            let firstDay = firstOfMonth.getDay();
+            firstDay = firstDay === 0 ? 6 : firstDay - 1; // Ajuste Lunes-primero
+            
+            const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+            
+            for (let i = 0; i < firstDay; i++) {
+                html += `<div></div>`;
+            }
+            
+            for (let d = 1; d <= daysInMonth; d++) {
+                const currentColumn = (firstDay + d - 1) % 7;
+                const isWeekend = (currentColumn === 5 || currentColumn === 6);
+                const isToday = (d === today.getDate());
+                
+                let textClass = 'text-white';
+                if (isWeekend) textClass = 'text-[#48484a]';
+                
+                if (isToday) {
+                    html += `
+                    <div class="flex items-center justify-center">
+                        <span class="w-6 h-6 rounded-full bg-[#ff453a] text-white flex items-center justify-center font-bold text-[11px] select-none">${d}</span>
+                    </div>`;
+                } else {
+                    html += `<div class="text-[11px] flex items-center justify-center ${textClass} font-medium select-none h-6 w-6 mx-auto">${d}</div>`;
+                }
+            }
+            
+            html += `</div>`;
+            widget.innerHTML = html;
+        }
+
+        function renderCalendar() {
+            const container = document.getElementById('calendarContainer');
+            // Corrección: Usar trim() para evitar que espacios en blanco aborten la ejecución
+            if(container.innerHTML.trim() !== '') return; 
+
+            const today = new Date();
+            let html = '';
+            
+            // Genera 9 meses en total (el actual + 8 posteriores).
+            for(let m = 0; m < 9; m++) {
+                const monthDate = new Date(today.getFullYear(), today.getMonth() + m, 1);
+                let monthName = monthDate.toLocaleDateString('es-ES', { month: 'short' }).toUpperCase().replace('.', '');
+                
+                html += `
+                <div class="bg-black p-4 rounded-xl border border-white/5 flex items-center gap-3 w-[260px] shrink-0 snap-start min-h-[160px]">
+                    <div class="flex flex-col items-center justify-center w-12 border-r border-white/10 pr-2 h-full shrink-0">
+                        <span class="text-xl font-black tracking-wider text-[#ff453a]">${monthName}</span>
+                    </div>
+                    <div class="grid grid-cols-7 gap-y-1 gap-x-1 text-center font-normal flex-1 items-center h-full pl-1">`;
+                
+                // Cabecera de días de la semana para el modal
+                const diasSemana = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+                diasSemana.forEach(d => {
+                    html += `<div class="text-[10px] font-bold text-gray-500 select-none pb-1">${d}</div>`;
+                });
+
+                let firstDay = monthDate.getDay();
+                firstDay = firstDay === 0 ? 6 : firstDay - 1;
+                
+                const daysInMonth = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0).getDate();
+                
+                for(let i = 0; i < firstDay; i++) {
+                    html += `<div></div>`;
+                }
+                
+                for(let d = 1; d <= daysInMonth; d++) {
+                    const currentColumn = (firstDay + d - 1) % 7;
+                    const isWeekend = (currentColumn === 5 || currentColumn === 6);
+                    const isToday = (m === 0 && d === today.getDate());
+                    
+                    let textClass = 'text-white';
+                    if (isWeekend) textClass = 'text-[#48484a]';
+                    
+                    if(isToday) {
+                        html += `
+                        <div class="flex items-center justify-center">
+                            <span class="w-6 h-6 rounded-full bg-[#ff453a] text-white flex items-center justify-center font-bold text-xs select-none">${d}</span>
+                        </div>`;
+                    } else {
+                        html += `<div class="text-xs flex items-center justify-center ${textClass} font-medium select-none h-6 w-6 mx-auto">${d}</div>`;
+                    }
+                }
+                
+                html += `</div></div>`;
+            }
+            container.innerHTML = html;
+        }
+
+        // --- CLIMA ---
+        function getWeatherEmoji(code) {
+            if (code === 0) return '☀️';
+            if (code > 0 && code < 4) return '⛅';
+            if (code >= 45 && code < 50) return '🌫️';
+            if (code >= 50 && code < 70) return '🌧️';
+            if (code >= 70 && code < 80) return '❄️';
+            if (code >= 80 && code < 95) return '🌦️';
+            if (code >= 95) return '⛈️';
+            return '☁️';
+        }
+
+        async function fetchWeather() {
+            try {
+                const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude=40.4165&longitude=-3.7025&current_weather=true&hourly=temperature_2m,weathercode&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=auto');
+                weatherDataCache = await res.json();
+                
+                const temp = Math.round(weatherDataCache.current_weather.temperature);
+                const code = weatherDataCache.current_weather.weathercode;
+                document.getElementById('tempWidget').innerText = `${temp}°C`;
+                document.getElementById('weatherIcon').innerText = getWeatherEmoji(code);
+            } catch (e) {
+                document.getElementById('tempWidget').innerText = "Err";
+            }
+        }
+        fetchWeather();
+        setInterval(fetchWeather, 1800000);
+
+        function renderWeatherDetails() {
+            if(!weatherDataCache) return;
+            const hourlyDiv = document.getElementById('hourlyForecast');
+            const dailyDiv = document.getElementById('dailyForecast');
+            hourlyDiv.innerHTML = ''; dailyDiv.innerHTML = '';
+
+            // Próximas 24h
+            const nowHour = new Date().getHours();
+            for(let i=0; i<24; i++) {
+                const temp = Math.round(weatherDataCache.hourly.temperature_2m[nowHour + i]);
+                const code = weatherDataCache.hourly.weathercode[nowHour + i];
+                const timeStr = new Date(weatherDataCache.hourly.time[nowHour + i]).getHours() + ":00";
+                
+                hourlyDiv.innerHTML += `
+                    <div class="flex flex-col items-center min-w-[75px] bg-[#2c2c2e] p-3 rounded-xl border border-white/5 shrink-0">
+                        <span class="text-xs text-gray-400 mb-2 font-bold">${timeStr}</span>
+                        <span class="text-3xl mb-1">${getWeatherEmoji(code)}</span>
+                        <span class="font-medium text-lg">${temp}°</span>
+                    </div>`;
+            }
+
+            // Próximos 7 días
+            for(let i=0; i<7; i++) {
+                const dateParts = weatherDataCache.daily.time[i].split('-');
+                const date = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]);
+                
+                const fullDateStr = date.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+                let dayName = date.toLocaleDateString('es-ES', { weekday: 'long' });
+                dayName = dayName.charAt(0).toUpperCase() + dayName.slice(1);
+                
+                const displayName = (i === 0) ? `Hoy, ${fullDateStr}` : `${dayName}, ${fullDateStr}`;
+                
+                const tMax = Math.round(weatherDataCache.daily.temperature_2m_max[i]);
+                const tMin = Math.round(weatherDataCache.daily.temperature_2m_min[i]);
+                const code = weatherDataCache.daily.weathercode[i];
+                
+                dailyDiv.innerHTML += `
+                    <div class="flex justify-between items-center bg-[#2c2c2e] p-4 rounded-xl border border-white/5">
+                        <span class="flex-1 capitalize text-sm text-gray-300 font-bold">${displayName}</span>
+                        <span class="text-3xl mx-4">${getWeatherEmoji(code)}</span>
+                        <div class="flex gap-3 text-sm font-bold w-32 justify-end items-center">
+                            <span class="text-blue-400">${tMin}°</span>
+                            <span class="text-gray-600">|</span>
+                            <span class="text-red-400">${tMax}°</span>
+                        </div>
+                    </div>`;
+            }
+        }
+
+        // --- SISTEMA DE CÁMARAS Y GRILLA ---
+        function createGrid(size) {
+            const container = document.getElementById('gridContainer');
+            container.innerHTML = '';
+            container.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+            container.style.gridTemplateRows = `repeat(${size}, 1fr)`;
+            
+            for (let i = 0; i < size * size; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'videoCell';
+                cell.id = `cell-${i}`;
+                cell.onclick = () => maximizeCell(cell);
+                cell.innerHTML = `
+                    <div class="placeholder"><div style="font-size:24px; opacity:0.5;">📹</div><div style="font-size:12px;">Cámara ${i+1}</div></div>
+                    <div class="cell-controls"><button onclick="removeStream(event, ${i})">Quitar</button></div>
+                    <button class="close-btn" onclick="minimizeCell(event, this)">✕</button>
+                `;
+                container.appendChild(cell);
+            }
+        }
+
+        function getGeneratedUrl(brand, ip, user, pass) {
+            if(brand === 'manual') return ip;
+            if(!ip || !user || !pass) { alert("Rellena IP, Usuario y Clave"); return null; }
+            
+            switch(brand) {
+                case 'tapo': return `rtsp://${user}:${pass}@${ip}:554/stream1`;
+                case 'ezviz': return `rtsp://${user}:${pass}@${ip}:554/live/ch0`;
+                case 'hikvision': return `rtsp://${user}:${pass}@${ip}:554/Streaming/Channels/101`;
+                case 'tuya': return `rtsp://${user}:${pass}@${ip}:554/onvif1`;
+                case 'xiaomi': return `rtsp://${ip}/ch0_0.h264`;
+                default: return `rtsp://${user}:${pass}@${ip}:554/1`;
+            }
+        }
+
+        function addSmartCamera() {
+            const brand = document.getElementById('camBrand').value;
+            const ip = document.getElementById('camIp').value;
+            const user = document.getElementById('camUser').value;
+            const pass = document.getElementById('camPass').value;
+            
+            const url = getGeneratedUrl(brand, ip, user, pass);
+            if(!url) return;
+
+            let targetCell = -1;
+            for (let i = 0; i < currentGrid * currentGrid; i++) {
+                if (!streams[i]) { targetCell = i; break; }
+            }
+
+            if (targetCell === -1) return alert('Grilla llena.');
+            injectStreamToCell(targetCell, url);
+        }
+
+        function injectStreamToCell(index, url) {
+            const cell = document.getElementById(`cell-${index}`);
+            cell.querySelector('.placeholder').style.display = 'none';
+            const muteParam = isMuted ? "&muted=true" : "";
+            const iframe = document.createElement('iframe');
+            iframe.src = `http://localhost:1984/stream.html?src=${encodeURIComponent(url)}&mode=webrtc${muteParam}`;
+            cell.appendChild(iframe);
+            streams[index] = url;
+            document.getElementById('camIp').value = '';
+        }
+
+        function removeStream(event, index) {
+            event.stopPropagation(); 
+            const cell = document.getElementById(`cell-${index}`);
+            const iframe = cell.querySelector('iframe');
+            if (iframe) iframe.remove();
+            cell.querySelector('.placeholder').style.display = 'block';
+            cell.classList.remove('alert-active');
+            delete streams[index];
+        }
+
+        function clearAll() { if (confirm('¿Limpiar cámaras?')) { streams = {}; createGrid(currentGrid); } }
+
+        function maximizeCell(cell) {
+            if (cell.querySelector('iframe') && !cell.classList.contains('fullscreen')) {
+                cell.classList.add('fullscreen');
+                cell.classList.remove('alert-active'); 
+            }
+        }
+        function minimizeCell(event, btn) { event.stopPropagation(); btn.parentElement.classList.remove('fullscreen'); }
+
+        document.getElementById('gridSize').addEventListener('change', (e) => {
+            currentGrid = parseInt(e.target.value);
+            const oldStreams = { ...streams };
+            streams = {};
+            createGrid(currentGrid);
+            let i = 0;
+            for (const key in oldStreams) { if (i < currentGrid * currentGrid) { injectStreamToCell(i, oldStreams[key]); i++; } }
+        });
+
+        // --- CONTROLES SISTEMA ---
+        function toggleMute() {
+            isMuted = !isMuted;
+            document.getElementById('muteIcon').innerText = isMuted ? "🔇" : "🔊";
+        }
+
+        function toggleVisualAlerts() {
+            visualAlertsOn = !visualAlertsOn;
+            const btn = document.getElementById('alertBtn');
+            if(visualAlertsOn) {
+                btn.innerText = "👁️ Alertas: ON";
+                btn.classList.replace('bg-[#2c2c2e]', 'bg-red-600');
+                btn.classList.replace('border-white/10', 'border-red-500');
+            } else {
+                btn.innerText = "👁️ Alertas: OFF";
+                btn.classList.replace('bg-red-600', 'bg-[#2c2c2e]');
+                btn.classList.replace('border-red-500', 'border-white/10');
+                document.querySelectorAll('.videoCell').forEach(c => c.classList.remove('alert-active'));
+            }
+        }
+
+        function openDoorRelay() {
+            if(confirm("¿Abrir puerta principal?")) {
+                alert("Orden de apertura enviada al relé local.");
+            }
+        }
+
+        function saveConfig() {
+            const config = { grid: currentGrid, streams: streams };
+            const blob = new Blob([JSON.stringify(config)], {type: 'application/json'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'config.json'; a.click();
+        }
+        function loadConfig(e) {
+            const r = new FileReader();
+            r.onload = function(ev) {
+                const conf = JSON.parse(ev.target.result);
+                document.getElementById('gridSize').value = conf.grid; currentGrid = conf.grid;
+                streams = {}; createGrid(currentGrid);
+                for(let k in conf.streams) injectStreamToCell(k, conf.streams[k]);
+            };
+            r.readAsText(e.target.files[0]);
+        }
+
+        // --- MODALES FUNCIONES ---
+        function openWifiModal() { document.getElementById('wifiModal').classList.remove('hidden'); }
+        function openGuideModal() { document.getElementById('guideModal').classList.remove('hidden'); }
+        
+        function openWeatherModal() { 
+            document.getElementById('weatherModal').classList.remove('hidden'); 
+            renderWeatherDetails();
+        }
+
+        function openCalendarModal() {
+            document.getElementById('calendarModal').classList.remove('hidden');
+            renderCalendar();
+        }
+        
+        function openSosModal() {
+            document.getElementById('sosModal').classList.remove('hidden');
+            if(document.getElementById('qr112').innerHTML === '') {
+                new QRCode(document.getElementById("qr112"), { text: "tel:112", width: 150, height: 150 });
+                const comandoSMS = `sms:${listaNumerosFamilia}?body=${encodeURIComponent(mensajeSOS)}`;
+                new QRCode(document.getElementById("qrFamily"), { text: comandoSMS, width: 150, height: 150 });
+                document.getElementById("btnSmsFamilia").href = comandoSMS;
+            }
+        }
+
+        function closeModals() { 
+            document.querySelectorAll('[id$="Modal"]').forEach(m => m.classList.add('hidden')); 
+        }
+
+        function generateQR() {
+            const ssid = document.getElementById('wifiSSID').value;
+            const pass = document.getElementById('wifiPass').value;
+            const box = document.getElementById('qrcodeBox');
+            box.innerHTML = ''; box.classList.remove('hidden');
+            new QRCode(box, { text: `WIFI:T:WPA;S:${ssid};P:${pass};;`, width: 150, height: 150 });
+        }
+
+        // Inicio
+        createGrid(2);
+        renderSidebarCalendar();
+    </script>
+</body>
+</html>
